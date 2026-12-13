@@ -118,15 +118,18 @@ class LocalModel:
 
     def chunks(self, text):
         encoded = self.tokenizer.encode(text, add_special_tokens=False)
-        if len(encoded.ids) <= 1000:
+        token_count = len(encoded)
+        if token_count <= 1000:
             return [(0, text)]
+        # The tokenizer materializes the entire offset table on each property read.
+        offsets = encoded.offsets
         chunks, start = [], 0
-        while start < len(encoded.ids):
-            end = min(start+1000, len(encoded.ids))
-            left, right = encoded.offsets[start][0], encoded.offsets[end-1][1]
+        while start < token_count:
+            end = min(start+1000, token_count)
+            left, right = offsets[start][0], offsets[end-1][1]
             if left < right:
                 chunks.append((left, text[left:right]))
-            if end == len(encoded.ids):
+            if end == token_count:
                 break
             start = end - 160
         return chunks

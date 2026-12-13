@@ -12,6 +12,7 @@ import sys
 import time
 import zipfile
 from uuid import uuid4
+from unittest.mock import MagicMock, PropertyMock
 import pytest
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'backend'))
@@ -50,6 +51,29 @@ def test_normalized_phone_offsets(value):
     phone=next(f for f in found if f['type']=='PHONE_CN')
     assert text[phone['start']:phone['end']]==value
     assert detection.replace(text,[phone])=='😀前缀 [已脱敏:PHONE_CN] 结束'
+
+@pytest.mark.parametrize(('count', 'windows'), [
+    (0, []), (1000, []),
+    (1001, [(0, 1000), (840, 1001)]),
+    (2000, [(0, 1000), (840, 1840), (1680, 2000)]),
+])
+def test_model_chunk_windows(count, windows):
+    text = ' ' + '😀 ' * count
+    spans = [(2 * i + 1, 2 * i + 2) for i in range(count)]
+    encoded = MagicMock()
+    encoded.__len__.return_value = count
+    offsets = PropertyMock(return_value=spans)
+    type(encoded).offsets = offsets
+    model = detection.LocalModel.__new__(detection.LocalModel)
+    model.tokenizer = MagicMock()
+    model.tokenizer.encode.return_value = encoded
+
+    expected = [(0, text)]
+    if windows:
+        expected = [(spans[a][0], text[spans[a][0]:spans[b - 1][1]]) for a, b in windows]
+    assert model.chunks(text) == expected
+    model.tokenizer.encode.assert_called_once_with(text, add_special_tokens=False)
+    assert offsets.call_count == int(bool(windows))
 
 def test_id_checksum_and_overlap():
     assert detection.id_valid('11010519491231002X')
