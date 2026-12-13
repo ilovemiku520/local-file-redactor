@@ -106,6 +106,21 @@ def analyze(store, job):
     store.save(job)
 
 
+def _package_versions(*, used_ocr):
+    packages = {
+        name: importlib.metadata.version(name)
+        for name in ('Pillow', 'pypdf', 'pypdfium2', 'cryptography', 'python-docx', 'openpyxl')
+    }
+    for name in ('paddleocr', 'paddlepaddle'):
+        try:
+            packages[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            if used_ocr:
+                raise
+            packages[name] = None
+    return packages
+
+
 def export(store, job, password):
     if set(job['reviewed_pages'])!=set(p['id'] for p in job['pages']):
         raise UserError('请确认所有页面，包括没有候选项的页面。')
@@ -184,7 +199,7 @@ def export(store, job, password):
             'warnings':job['warnings'],'recovery_mode':'password_encrypted_exact_original' if job['reversible'] else None,
             'layout_mode':('ooxml_preserved' if source_type in ('docx','xlsx') and extension!='pdf' else 'simplified_office_pdf' if source_type in ('docx','xlsx') else 'original_page_pixels' if source_type=='pdf' or source_type in ('png','jpg','jpeg','webp','bmp') else 'text'),
             'limitations':['自动识别无法保证发现全部敏感信息；手写、印章、人脸、二维码需人工复核。','反脱敏恢复原始文件，不合并对脱敏文件的后续编辑。'],
-            'packages':{p:importlib.metadata.version(p) for p in ('Pillow','pypdf','pypdfium2','paddleocr','paddlepaddle','cryptography','python-docx','openpyxl')}}
+            'packages':_package_versions(used_ocr=any(page['kind']=='image' for page in job['pages']))}
     store.write(job_id,'report',json.dumps(report,ensure_ascii=False,indent=2).encode())
     job.update(status='completed',progress='脱敏文件已生成并通过检查',output_sha256=digest,export_revision=job['revision'],verification_passed=True)
     store.save(job)

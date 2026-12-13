@@ -75,6 +75,20 @@ def test_model_chunk_windows(count, windows):
     model.tokenizer.encode.assert_called_once_with(text, add_special_tokens=False)
     assert offsets.call_count == int(bool(windows))
 
+def test_report_requires_ocr_versions_only_for_image_pages(monkeypatch):
+    def version(name):
+        if name == 'paddleocr':
+            raise engine.importlib.metadata.PackageNotFoundError(name)
+        return '1.2.3'
+
+    monkeypatch.setattr(engine.importlib.metadata, 'version', version)
+    packages = engine._package_versions(used_ocr=False)
+    assert packages['paddleocr'] is None
+    assert packages['paddlepaddle'] == '1.2.3'
+    with pytest.raises(engine.importlib.metadata.PackageNotFoundError):
+        engine._package_versions(used_ocr=True)
+
+
 def test_id_checksum_and_overlap():
     assert detection.id_valid('11010519491231002X')
     assert not detection.id_valid('110105194912310021')
